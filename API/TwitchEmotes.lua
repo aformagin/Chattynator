@@ -11,6 +11,13 @@ EventUtil.ContinueOnAddOnLoaded("TwitchEmotes", function()
   local countedMessageIDs = {}
   local seededExistingMessageIDs = false
 
+  local function IsReady()
+    return type(Emoticons_RunReplacement) == "function"
+        and type(Emoticons_Settings) == "table"
+        and type(TwitchEmotes_emoticons) == "table"
+        and type(TwitchEmotes_defaultpack) == "table"
+  end
+
   local function SeedExistingMessageIDs()
     if seededExistingMessageIDs or not addonTable.Messages or not addonTable.Messages.messages then
       return
@@ -18,19 +25,21 @@ EventUtil.ContinueOnAddOnLoaded("TwitchEmotes", function()
     seededExistingMessageIDs = true
 
     for _, message in ipairs(addonTable.Messages.messages) do
-      countedMessageIDs[message.id] = true
+      if message.id ~= nil then
+        countedMessageIDs[message.id] = true
+      end
     end
   end
 
   local function CountMessageStats(data)
     SeedExistingMessageIDs()
 
-    if countedMessageIDs[data.id] or type(UpdateEmoteStats) ~= "function" then
+    if data.id == nil or countedMessageIDs[data.id] or type(UpdateEmoteStats) ~= "function" then
       return
     end
     countedMessageIDs[data.id] = true
 
-    local senderGUID = data.playerGUID or data.typeInfo.playerGUID
+    local senderGUID = data.playerGUID or (data.typeInfo and data.typeInfo.playerGUID)
     local localPlayerGUID = UnitGUID("player")
     local isSent = localPlayerGUID ~= nil and localPlayerGUID == senderGUID
     local delimiters = "%s,'<>?-%.!"
@@ -43,18 +52,29 @@ EventUtil.ContinueOnAddOnLoaded("TwitchEmotes", function()
     end
   end
 
-  Emoticons_RunReplacement("", nil, statlessMessageID)
+  if type(Emoticons_RunReplacement) == "function" then
+    pcall(Emoticons_RunReplacement, "", nil, statlessMessageID)
+  end
 
   Chattynator.API.AddModifier(function(data)
-    if type(Emoticons_RunReplacement) ~= "function" then
+    if type(data) ~= "table" or type(data.text) ~= "string" or type(data.typeInfo) ~= "table" then
       return
     end
-    if not Emoticons_Settings[data.typeInfo.event] then
+    if not IsReady() or not Emoticons_Settings[data.typeInfo.event] then
       return
     end
 
-    CountMessageStats(data)
-    data.text = Emoticons_RunReplacement(data.text, data.playerGUID or data.typeInfo.playerGUID, statlessMessageID)
+    pcall(CountMessageStats, data)
+
+    local success, replacement = pcall(
+      Emoticons_RunReplacement,
+      data.text,
+      data.playerGUID or data.typeInfo.playerGUID,
+      statlessMessageID
+    )
+    if success and type(replacement) == "string" then
+      data.text = replacement
+    end
   end)
   C_Timer.After(0, SeedExistingMessageIDs)
 
@@ -70,10 +90,10 @@ EventUtil.ContinueOnAddOnLoaded("TwitchEmotes", function()
 
     for _, chatFrame in ipairs(addonTable.allChatFrames) do
       local scrollingMessages = chatFrame.ScrollingMessages
-      if chatFrame:IsShown() and scrollingMessages and scrollingMessages:IsShown() then
+      if chatFrame.IsShown and chatFrame:IsShown() and scrollingMessages and scrollingMessages.IsShown and scrollingMessages:IsShown() and scrollingMessages.visibleLines then
         for _, visibleLine in ipairs(scrollingMessages.visibleLines) do
           if visibleLine.messageInfo ~= TwitchEmotes_HoverMessageInfo then
-            TwitchEmotesAnimator_UpdateEmoteInFontString(visibleLine, 28, 28)
+            pcall(TwitchEmotesAnimator_UpdateEmoteInFontString, visibleLine, 28, 28)
           end
         end
       end
